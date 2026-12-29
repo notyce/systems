@@ -7,20 +7,17 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "check": "astro check",
     "deploy": "astro build && wrangler deploy"
   },
   "dependencies": {
-    "@fontsource/roboto-mono": "^5.2.0",
-    "astro": "^6.1.1"
+    "@fontsource/roboto-mono": "^6.0.1",
+    "astro": "^7.5.3"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "sharp"
-    ]
-  },
-  "packageManager": "pnpm@10.30.1+sha512.3590e550d5384caa39bd5c7c739f72270234b2f6059e13018f975c313b1eb9fefcc09714048765d4d9efe961382c312e624572c0420762bdc5d5940cdf9be73a",
+  "packageManager": "pnpm@12.31.0",
   "devDependencies": {
-    "wrangler": "^4.120.0"
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.177.0"
   }
 }

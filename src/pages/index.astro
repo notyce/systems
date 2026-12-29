@@ -36,9 +36,8 @@
 </head>
 <body>
   <canvas id="grid"></canvas>
-  <div class="zoom-message" id="zoomMsg">hello notyce.systems
-
-76 31 2E 32</div>
+  {/* The string keeps its line breaks. Astro 7 collapses whitespace in template text. */}
+  <div class="zoom-message" id="zoomMsg">{"hello notyce.systems\n\n76 31 2E 32"}</div>
   <a class="enter-link" href="/home">ENTER ↗</a>
 
   <script is:inline>
