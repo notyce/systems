@@ -61,7 +61,7 @@
     uniform float uScale;
     uniform vec2  uOrigin;
     uniform float uTime;
-    uniform vec2  uCell;
+    uniform float uCell;
     uniform float uGap;
     uniform int   uShape;
     uniform float uDpr;
@@ -81,17 +81,17 @@
       px.y = uRes.y - px.y;
 
       vec2 w = (px - uOrigin) / uScale;
-      vec2 step = uCell + uGap;
+      float step = uCell + uGap;
       vec2 cell = floor(w / step + 0.5);
       vec2 local = w - cell * step;
-      vec2 hs = uCell * 0.5;
+      float hs = uCell * 0.5;
 
       float phase = cellHash(int(cell.x), int(cell.y)) * 6.283185;
       float val = sin(uTime * 0.0015 + phase) * 0.5 + 0.5;
 
-      float aa = 1.0 / (hs.x * uScale * uDpr);
       float mask;
       if (uShape == 1) {
+        float aa = 1.0 / (hs * uScale * uDpr);
         vec2 n = local / hs;
         mask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, dot(n, n));
       } else {
@@ -115,28 +115,53 @@
       }
       return s;
     }
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compile(VS, gl.VERTEX_SHADER));
-    gl.attachShader(prog, compile(FS, gl.FRAGMENT_SHADER));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
-      console.error(gl.getProgramInfoLog(prog));
-    gl.useProgram(prog);
+    const CELL = 24, GAP = 8;
+    // One shape per page load: 0 = squares, 1 = circles.
+    const SHAPE = Math.random() < 0.5 ? 0 : 1;
 
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const quadBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
-    const aPos = gl.getAttribLocation(prog, 'aPos');
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    // Set when something other than the pulse changed, so the next frame must draw.
+    let needsDraw = true;
 
+    // Uniform locations. initGL() fills them in.
     const u = {};
-    for (const n of ['uRes','uScale','uOrigin','uTime','uCell','uGap','uShape','uDpr'])
-      u[n] = gl.getUniformLocation(prog, n);
 
-    let cachedShape = -1, cachedDpr = -1;
+    // Builds all GL state. Runs again after the browser restores a lost context.
+    function initGL() {
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(VS, gl.VERTEX_SHADER));
+      gl.attachShader(prog, compile(FS, gl.FRAGMENT_SHADER));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+        console.error(gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      const aPos = gl.getAttribLocation(prog, 'aPos');
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+      for (const n of ['uRes','uScale','uOrigin','uTime','uCell','uGap','uShape','uDpr'])
+        u[n] = gl.getUniformLocation(prog, n);
+      gl.uniform1f(u.uCell, CELL);
+      gl.uniform1f(u.uGap, GAP);
+      gl.uniform1i(u.uShape, SHAPE);
+    }
+    initGL();
+
+    // Browsers can drop the WebGL context, for example in a background tab on a phone.
+    // preventDefault() tells the browser that this page can restore it.
+    let contextLost = false;
+    canvas.addEventListener('webglcontextlost', e => {
+      e.preventDefault();
+      contextLost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      initGL();
+      contextLost = false;
+      needsDraw = true;
+    });
 
     let width = 0, height = 0;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -148,14 +173,9 @@
       targetOriginX: 0, targetOriginY: 0,
       anchorX: 0, anchorY: 0,
       zoomVelocity: 0, maxZoomVelocity: 8,
-      shape: 'rect',
-      baseRectWidth: 24, baseRectHeight: 24, baseGap: 8,
       zoomSensitivity: 0.02, inertiaDamping: 8,
       lastTime: 0, initialized: false,
     };
-
-    gl.uniform2f(u.uCell, state.baseRectWidth, state.baseRectHeight);
-    gl.uniform1f(u.uGap, state.baseGap);
 
     function resize() {
       const oldW = width, oldH = height;
@@ -170,6 +190,7 @@
       height = window.innerHeight;
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
+      needsDraw = true; // Changing the canvas size clears it.
 
       const cx = width * 0.5, cy = height * 0.5;
       if (!state.initialized) {
@@ -187,21 +208,11 @@
 
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
-    state.shape = Math.random() < 0.5 ? 'rect' : 'circle';
-
     const zoomMsg = document.getElementById('zoomMsg');
     const ZOOM_MSG_START = 6;
     const ZOOM_MSG_FULL = state.maxScale;
 
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(() => resize()).observe(document.documentElement);
-    } else {
-      let resizeTimer = 0;
-      window.addEventListener('resize', () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(resize, 80);
-      });
-    }
+    new ResizeObserver(resize).observe(document.documentElement);
 
     window.addEventListener('wheel', e => {
       const dm = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1;
@@ -303,7 +314,34 @@
     }, { passive: false });
     window.addEventListener('gestureend', e => e.preventDefault(), { passive: false });
 
-    function draw(time) {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reduceMotion.addEventListener('change', () => { needsDraw = true; });
+
+    // One pulse takes 4.2 seconds, so 30 frames per second is enough while nothing else moves.
+    const IDLE_FRAME_MS = 1000 / 30;
+    let lastDraw = 0;
+
+    function isZooming() {
+      return pinch.active || state.zoomVelocity !== 0 ||
+        Math.abs(state.targetScale - state.scale) > state.scale * 1e-3 ||
+        Math.abs(state.targetOriginX - state.originX) > 0.1 ||
+        Math.abs(state.targetOriginY - state.originY) > 0.1;
+    }
+
+    function frame(time) {
+      requestAnimationFrame(frame);
+      if (contextLost) return;
+
+      const pulse = !reduceMotion.matches;
+      if (!needsDraw && !isZooming()) {
+        // Reduced motion: the grid is still, so there is nothing new to draw.
+        if (!pulse) return;
+        // Allow 4 ms of timing jitter around the frame interval.
+        if (time - lastDraw < IDLE_FRAME_MS - 4) return;
+      }
+      needsDraw = false;
+      lastDraw = time;
+
       if (!state.lastTime) state.lastTime = time;
       const dt = Math.min((time - state.lastTime) / 1000, 0.05);
       state.lastTime = time;
@@ -330,28 +368,17 @@
       gl.uniform2f(u.uRes, width, height);
       gl.uniform1f(u.uScale, state.scale);
       gl.uniform2f(u.uOrigin, state.originX, state.originY);
-      gl.uniform1f(u.uTime, time);
-
-      const shapeInt = state.shape === 'circle' ? 1 : 0;
-      if (shapeInt !== cachedShape) {
-        gl.uniform1i(u.uShape, shapeInt);
-        cachedShape = shapeInt;
-      }
-      if (dpr !== cachedDpr) {
-        gl.uniform1f(u.uDpr, dpr);
-        cachedDpr = dpr;
-      }
+      gl.uniform1f(u.uTime, pulse ? time : 0);
+      gl.uniform1f(u.uDpr, dpr);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       const zoomT = clamp((state.scale - ZOOM_MSG_START) / (ZOOM_MSG_FULL - ZOOM_MSG_START), 0, 1);
       zoomMsg.style.opacity = zoomT;
-
-      requestAnimationFrame(draw);
     }
 
     resize();
-    requestAnimationFrame(draw);
+    requestAnimationFrame(frame);
   </script>
 </body>
 </html>

@@ -52,7 +52,10 @@ The site has two separate visual systems. They share no markup, styles or script
 How the WebGL 2 grid works:
 
 - One full-screen quad. The fragment shader draws the infinite grid procedurally from `gl_FragCoord`. It hashes each cell coordinate to get a pulse phase. The pulse is the only animation, and it needs no CPU-side state.
-- Each page load randomly picks rectangles or circles for the cells (`uShape`).
+- Each page load randomly picks squares or circles for the cells (`SHAPE`).
+- `frame()` runs on every animation frame but draws only when needed. While idle it draws 30 times per second, because one pulse takes 4.2 seconds. During a zoom it draws every frame. Set `needsDraw = true` after any change that the loop cannot detect, such as a resize.
+- With `prefers-reduced-motion: reduce`, the pulse is frozen (`uTime` is 0) and the page draws only for a zoom or a resize.
+- `initGL()` builds all GL state. It runs again on `webglcontextrestored`, so keep every piece of GL setup inside it.
 - Zoom uses a target state and a smoothed state (`targetScale`/`scale`, `targetOrigin*`/`origin*`). Wheel input adds zoom velocity with inertia. Touch pinch and Safari `gesture*` events set the target directly. On iOS both fire, so the gesture handlers do nothing while `pinch.active` is true.
 - `#zoomMsg` fades in between scale 6 and `maxScale` (8). Its second line is the landing page version as ASCII hex bytes (`76 31 2E 33` = `v1.3`). Past commits bump it when landing page behaviour changes.
 
