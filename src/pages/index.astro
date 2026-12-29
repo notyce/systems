@@ -65,9 +65,6 @@
     uniform float uGap;
     uniform int   uShape;
     uniform float uDpr;
-    uniform sampler2D uSnakeTex;
-    uniform vec2  uGridMin;
-    uniform vec2  uGridSize;
 
     out vec4 outColor;
 
@@ -91,12 +88,6 @@
 
       float phase = cellHash(int(cell.x), int(cell.y)) * 6.283185;
       float val = sin(uTime * 0.0015 + phase) * 0.5 + 0.5;
-
-      if (uGridSize.x > 0.0) {
-        vec2 tc = (cell - uGridMin + 0.5) / uGridSize;
-        vec2 sd = texture(uSnakeTex, tc).rg;
-        val = mix(val, sd.g, sd.r);
-      }
 
       float aa = 1.0 / (hs.x * uScale * uDpr);
       float mask;
@@ -142,21 +133,9 @@
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
     const u = {};
-    for (const n of ['uRes','uScale','uOrigin','uTime','uCell','uGap','uShape','uDpr',
-                      'uSnakeTex','uGridMin','uGridSize'])
+    for (const n of ['uRes','uScale','uOrigin','uTime','uCell','uGap','uShape','uDpr'])
       u[n] = gl.getUniformLocation(prog, n);
 
-    const snakeTex = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, snakeTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    gl.uniform1i(u.uSnakeTex, 0);
-
-    let lastTexW = 1, lastTexH = 1;
     let cachedShape = -1, cachedDpr = -1;
 
     let width = 0, height = 0;
@@ -177,289 +156,6 @@
 
     gl.uniform2f(u.uCell, state.baseRectWidth, state.baseRectHeight);
     gl.uniform1f(u.uGap, state.baseGap);
-
-    const MAX_SNAKES = 5;
-    const SPAWN_MIN = 3000;
-    const SPAWN_MAX = 7000;
-    const SNAKE_SPEED = 10;
-
-    const snakes = [];
-    let nextSnakeSpawn = 2000;
-
-    function randomViewCol() {
-      const step = state.baseRectWidth + state.baseGap;
-      const center = ((width * 0.5 - state.originX) / state.scale) / step;
-      const span = (width / state.scale) / step;
-      return Math.round(center + (Math.random() - 0.5) * span * 0.8);
-    }
-    function randomViewRow() {
-      const step = state.baseRectHeight + state.baseGap;
-      const center = ((height * 0.5 - state.originY) / state.scale) / step;
-      const span = (height / state.scale) / step;
-      return Math.round(center + (Math.random() - 0.5) * span * 0.8);
-    }
-
-    function generateSnakePath(c1, r1, c2, r2) {
-      const tmp = [c1, r1];
-      let col = c1, row = r1;
-      const manhattan = Math.abs(c2 - c1) + Math.abs(r2 - r1);
-      const maxSteps = manhattan + 30;
-      let steps = 1;
-
-      while ((col !== c2 || row !== r2) && steps < maxSteps) {
-        const dx = c2 - col, dy = r2 - row;
-        const remaining = Math.abs(dx) + Math.abs(dy);
-        const slack = maxSteps - steps - remaining;
-
-        if (slack > 2 && Math.random() < 0.2) {
-          if (Math.abs(dx) >= Math.abs(dy)) {
-            row += Math.random() < 0.5 ? 1 : -1;
-          } else {
-            col += Math.random() < 0.5 ? 1 : -1;
-          }
-          tmp.push(col, row);
-          steps++;
-          continue;
-        }
-
-        let moveH;
-        if (dx === 0) moveH = false;
-        else if (dy === 0) moveH = true;
-        else moveH = Math.random() < Math.abs(dx) / remaining;
-
-        if (moveH) col += dx > 0 ? 1 : -1;
-        else row += dy > 0 ? 1 : -1;
-        tmp.push(col, row);
-        steps++;
-      }
-      return new Int32Array(tmp);
-    }
-
-    function spawnSnake(time) {
-      const c1 = randomViewCol(), r1 = randomViewRow();
-      const angle = Math.random() * Math.PI * 2;
-      const len = 30 + Math.random() * 50;
-      const c2 = Math.round(c1 + Math.cos(angle) * len);
-      const r2 = Math.round(r1 + Math.sin(angle) * len);
-      const path = generateSnakePath(c1, r1, c2, r2);
-
-      snakes.push({
-        path,
-        pathLen: path.length >> 1,
-        birthTime: time,
-        brightness: Math.random() < 0.5 ? 1.0 : 0.0,
-        headIdx: 0,
-        fading: false,
-        fadeStart: 0,
-      });
-    }
-
-    const FADE_DURATION = 800;
-
-    function updateSnakes(time) {
-      for (let i = snakes.length - 1; i >= 0; i--) {
-        if (snakes[i].fading && time - snakes[i].fadeStart >= FADE_DURATION) {
-          snakes[i] = snakes[snakes.length - 1];
-          snakes.pop();
-        }
-      }
-      for (const s of snakes) {
-        if (s.fading) continue;
-        const elapsed = (time - s.birthTime) * 0.001;
-        s.headIdx = Math.min(elapsed * SNAKE_SPEED, s.pathLen);
-        if (s.headIdx >= s.pathLen) {
-          s.fading = true;
-          s.fadeStart = time;
-        }
-      }
-      if (time > nextSnakeSpawn && snakes.length < MAX_SNAKES) {
-        spawnSnake(time);
-        nextSnakeSpawn = time + SPAWN_MIN + Math.random() * (SPAWN_MAX - SPAWN_MIN);
-      }
-    }
-
-    const TEXT_SPAWN_MIN = 10000;
-    const TEXT_SPAWN_MAX = 18000;
-    const TEXT_FADE_IN = 1600;
-    const TEXT_HOLD = 3000;
-    const TEXT_FADE_OUT = 1800;
-    const TEXT_FADE_OUT_END = TEXT_FADE_IN + TEXT_HOLD + TEXT_FADE_OUT;
-    const MAX_TEXT_REVEALS = 2;
-    const TEXT_STAGGER = 1500;
-
-    const textBitmap = (() => {
-      const c = document.createElement('canvas');
-      const ctx = c.getContext('2d');
-      const size = 16;
-      ctx.font = `${size}px Helvetica, Arial, sans-serif`;
-      const m = ctx.measureText('notyce.systems');
-      c.width = Math.ceil(m.width) + 2;
-      c.height = size + 4;
-      ctx.font = `${size}px Helvetica, Arial, sans-serif`;
-      ctx.fillStyle = '#fff';
-      ctx.textBaseline = 'top';
-      ctx.fillText('notyce.systems', 1, 2);
-      const data = ctx.getImageData(0, 0, c.width, c.height).data;
-
-      const rawCols = [], rawRows = [], rawDelays = [];
-      for (let y = 0; y < c.height; y++)
-        for (let x = 0; x < c.width; x++)
-          if (data[(y * c.width + x) * 4 + 3] > 100) {
-            rawCols.push(x);
-            rawRows.push(y);
-            rawDelays.push(Math.random() * TEXT_STAGGER);
-          }
-
-      const indices = Array.from({ length: rawCols.length }, (_, i) => i);
-      indices.sort((a, b) => rawDelays[a] - rawDelays[b]);
-
-      const count = indices.length;
-      const cols = new Int32Array(count);
-      const rows = new Int32Array(count);
-      const delays = new Float32Array(count);
-      for (let i = 0; i < count; i++) {
-        const j = indices[i];
-        cols[i] = rawCols[j];
-        rows[i] = rawRows[j];
-        delays[i] = rawDelays[j];
-      }
-
-      return { cols, rows, delays, count, w: c.width, h: c.height };
-    })();
-
-    const textReveals = [];
-    let nextTextSpawn = 5000;
-
-    function spawnTextReveal(time) {
-      const col = randomViewCol() - Math.floor(textBitmap.w / 2);
-      const row = randomViewRow() - Math.floor(textBitmap.h / 2);
-      textReveals.push({
-        originCol: col,
-        originRow: row,
-        birthTime: time,
-        brightness: Math.random() < 0.5 ? 1.0 : 0.0,
-      });
-    }
-
-    function updateTextReveals(time) {
-      const total = TEXT_FADE_OUT_END + TEXT_STAGGER;
-      for (let i = textReveals.length - 1; i >= 0; i--) {
-        if (time - textReveals[i].birthTime >= total) {
-          textReveals[i] = textReveals[textReveals.length - 1];
-          textReveals.pop();
-        }
-      }
-      if (time > nextTextSpawn && textReveals.length < MAX_TEXT_REVEALS) {
-        spawnTextReveal(time);
-        nextTextSpawn = time + TEXT_SPAWN_MIN + Math.random() * (TEXT_SPAWN_MAX - TEXT_SPAWN_MIN);
-      }
-    }
-
-    let snakeTexBuf = new Uint8Array(512 * 512 * 4);
-    let snakeTexBufSize = 512 * 512 * 4;
-    let dirtyOffsets = new Int32Array(4096);
-    let dirtyCount = 0;
-    let prevColStart = 0, prevRowStart = 0, prevTexW = 0, prevTexH = 0;
-
-    function markDirty(idx) {
-      if (dirtyCount === dirtyOffsets.length) {
-        const bigger = new Int32Array(dirtyOffsets.length * 2);
-        bigger.set(dirtyOffsets);
-        dirtyOffsets = bigger;
-      }
-      dirtyOffsets[dirtyCount++] = idx;
-    }
-
-    function buildOverlayTexture(colStart, colEnd, rowStart, rowEnd, time) {
-      const texW = colEnd - colStart + 1;
-      const texH = rowEnd - rowStart + 1;
-      const needed = texW * texH * 4;
-
-      if (needed > snakeTexBufSize) {
-        snakeTexBuf = new Uint8Array(needed);
-        snakeTexBufSize = needed;
-        dirtyCount = 0;
-      } else if (colStart !== prevColStart || rowStart !== prevRowStart ||
-                 texW !== prevTexW || texH !== prevTexH) {
-        snakeTexBuf.fill(0, 0, needed);
-        dirtyCount = 0;
-      } else {
-        const buf = snakeTexBuf;
-        for (let i = 0; i < dirtyCount; i++) {
-          const off = dirtyOffsets[i];
-          buf[off] = 0;
-          buf[off + 1] = 0;
-        }
-      }
-      prevColStart = colStart;
-      prevRowStart = rowStart;
-      prevTexW = texW;
-      prevTexH = texH;
-      dirtyCount = 0;
-
-      for (const s of snakes) {
-        const bright = Math.round(s.brightness * 255);
-        const end = Math.floor(s.headIdx);
-        let blend = 255;
-        if (s.fading) {
-          const t = (time - s.fadeStart) / FADE_DURATION;
-          const ease = 1 - t * t;
-          blend = Math.round(Math.max(0, ease) * 255);
-        }
-        const path = s.path;
-        const limit = Math.min(end, s.pathLen);
-        for (let i = 0; i < limit; i++) {
-          const c = path[i * 2] - colStart;
-          const r = path[i * 2 + 1] - rowStart;
-          if (c < 0 || c >= texW || r < 0 || r >= texH) continue;
-          const idx = (r * texW + c) * 4;
-          snakeTexBuf[idx]     = blend;
-          snakeTexBuf[idx + 1] = bright;
-          markDirty(idx);
-        }
-      }
-
-      const tbCols = textBitmap.cols;
-      const tbRows = textBitmap.rows;
-      const tbDelays = textBitmap.delays;
-      const tbCount = textBitmap.count;
-
-      for (const tr of textReveals) {
-        const bright = Math.round(tr.brightness * 255);
-        const baseAge = time - tr.birthTime;
-
-        for (let i = 0; i < tbCount; i++) {
-          const age = baseAge - tbDelays[i];
-          if (age < 0) break;
-          if (age >= TEXT_FADE_OUT_END) continue;
-
-          let blend;
-          if (age < TEXT_FADE_IN) {
-            const t = age / TEXT_FADE_IN;
-            blend = t * t * (3 - 2 * t);
-          } else if (age < TEXT_FADE_IN + TEXT_HOLD) {
-            blend = 1;
-          } else {
-            const t = (age - TEXT_FADE_IN - TEXT_HOLD) / TEXT_FADE_OUT;
-            blend = 1 - t * t * (3 - 2 * t);
-          }
-          const blendByte = (blend * 255 + 0.5) | 0;
-          if (blendByte <= 0) continue;
-
-          const c = tbCols[i] + tr.originCol - colStart;
-          const r = tbRows[i] + tr.originRow - rowStart;
-          if (c < 0 || c >= texW || r < 0 || r >= texH) continue;
-          const idx = (r * texW + c) * 4;
-          if (blendByte > snakeTexBuf[idx]) {
-            snakeTexBuf[idx]     = blendByte;
-            snakeTexBuf[idx + 1] = bright;
-            markDirty(idx);
-          }
-        }
-      }
-
-      return { texW, texH };
-    }
 
     function resize() {
       const oldW = width, oldH = height;
@@ -506,26 +202,6 @@
         resizeTimer = setTimeout(resize, 80);
       });
     }
-
-    let hiddenAt = 0;
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        hiddenAt = performance.now();
-      } else if (hiddenAt > 0) {
-        const gap = performance.now() - hiddenAt;
-        for (const s of snakes) {
-          s.birthTime += gap;
-          if (s.fading) s.fadeStart += gap;
-        }
-        for (const tr of textReveals) {
-          tr.birthTime += gap;
-        }
-        nextSnakeSpawn += gap;
-        nextTextSpawn += gap;
-        state.lastTime = 0;
-        hiddenAt = 0;
-      }
-    });
 
     window.addEventListener('wheel', e => {
       const dm = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1;
@@ -650,39 +326,11 @@
       state.originX += (state.targetOriginX - state.originX) * sm;
       state.originY += (state.targetOriginY - state.originY) * sm;
 
-      updateSnakes(time);
-      updateTextReveals(time);
-
-      const stepX = state.baseRectWidth + state.baseGap;
-      const stepY = state.baseRectHeight + state.baseGap;
-      const leftWorld = -state.originX / state.scale;
-      const rightWorld = (width - state.originX) / state.scale;
-      const topWorld = -state.originY / state.scale;
-      const bottomWorld = (height - state.originY) / state.scale;
-      const colStart = Math.floor(leftWorld / stepX) - 1;
-      const colEnd = Math.ceil(rightWorld / stepX) + 1;
-      const rowStart = Math.floor(topWorld / stepY) - 1;
-      const rowEnd = Math.ceil(bottomWorld / stepY) + 1;
-
-      const { texW, texH } = buildOverlayTexture(colStart, colEnd, rowStart, rowEnd, time);
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, snakeTex);
-      if (texW !== lastTexW || texH !== lastTexH) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, texW, texH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        lastTexW = texW;
-        lastTexH = texH;
-      }
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, texW, texH, gl.RGBA, gl.UNSIGNED_BYTE,
-        snakeTexBuf, 0);
-
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(u.uRes, width, height);
       gl.uniform1f(u.uScale, state.scale);
       gl.uniform2f(u.uOrigin, state.originX, state.originY);
       gl.uniform1f(u.uTime, time);
-      gl.uniform2f(u.uGridMin, colStart, rowStart);
-      gl.uniform2f(u.uGridSize, texW, texH);
 
       const shapeInt = state.shape === 'circle' ? 1 : 0;
       if (shapeInt !== cachedShape) {

@@ -51,10 +51,8 @@ The site has two separate visual systems. They share no markup, styles or script
 
 How the WebGL 2 grid works:
 
-- One full-screen quad. The fragment shader draws the infinite grid procedurally from `gl_FragCoord`. It hashes each cell coordinate to get a pulse phase.
-- The CPU draws overlays into one RGBA texture each frame (`buildOverlayTexture`). The texture has one texel per visible grid cell. `R` is the blend amount and `G` is the brightness. The shader mixes the overlay over the pulse value.
-- Two overlays write into that texture: "snakes" (random walks between two cells) and "text reveals" (the string `notyce.systems`, rasterised once on a 2D canvas into cell offsets).
-- The texture covers only the visible cell range. `uGridMin` and `uGridSize` map cells to texels. A dirty list clears only the texels written in the previous frame.
+- One full-screen quad. The fragment shader draws the infinite grid procedurally from `gl_FragCoord`. It hashes each cell coordinate to get a pulse phase. The pulse is the only animation, and it needs no CPU-side state.
+- Each page load randomly picks rectangles or circles for the cells (`uShape`).
 - Zoom uses a target state and a smoothed state (`targetScale`/`scale`, `targetOrigin*`/`origin*`). Wheel input adds zoom velocity with inertia. Touch pinch and Safari `gesture*` events set the target directly. On iOS both fire, so the gesture handlers do nothing while `pinch.active` is true.
 - `#zoomMsg` fades in between scale 6 and `maxScale` (8). Its second line is the landing page version as ASCII hex bytes (`76 31 2E 32` = `v1.2`). Past commits bump it when landing page behaviour changes.
 
