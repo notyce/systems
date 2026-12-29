@@ -44,7 +44,8 @@
     const canvas = document.getElementById('grid');
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
     if (!gl) {
-      document.body.innerHTML = '<p style="color:#fff;text-align:center;margin-top:40vh">WebGL 2 required</p>';
+      // Replace only the canvas, so the ENTER link stays usable.
+      canvas.outerHTML = '<p style="color:#fff;text-align:center;margin-top:40vh">WebGL 2 required</p>';
       throw new Error('No WebGL 2');
     }
 
@@ -145,9 +146,6 @@
                       'uSnakeTex','uGridMin','uGridSize'])
       u[n] = gl.getUniformLocation(prog, n);
 
-    gl.uniform2f(u.uCell, 24, 24);
-    gl.uniform1f(u.uGap, 8);
-
     const snakeTex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, snakeTex);
@@ -176,6 +174,9 @@
       zoomSensitivity: 0.02, inertiaDamping: 8,
       lastTime: 0, initialized: false,
     };
+
+    gl.uniform2f(u.uCell, state.baseRectWidth, state.baseRectHeight);
+    gl.uniform1f(u.uGap, state.baseGap);
 
     const MAX_SNAKES = 5;
     const SPAWN_MIN = 3000;
