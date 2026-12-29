@@ -24,7 +24,8 @@ const navLinks = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <script>
+    {/* is:inline keeps this script blocking, so the theme is set before first paint. */}
+    <script is:inline>
       (function() {
         const stored = localStorage.getItem('theme');
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -44,21 +45,15 @@ const navLinks = [
         ))
       }
       <span class="separator">|</span>{" "}
-      <button id="theme-toggle" aria-label="Toggle dark mode">DARK</button>
+      <button id="theme-toggle" aria-label="Toggle dark mode"></button>
     </nav>
     <slot />
     <script>
-      const btn = document.getElementById('theme-toggle');
-      function applyTheme(theme) {
-        document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('theme', theme);
-        btn.textContent = theme === 'dark' ? 'LIGHT' : 'DARK';
-      }
-      const current = document.documentElement.getAttribute('data-theme') || 'light';
-      btn.textContent = current === 'dark' ? 'LIGHT' : 'DARK';
-      btn.addEventListener('click', () => {
-        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-        applyTheme(next);
+      const root = document.documentElement;
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        localStorage.setItem('theme', next);
       });
     </script>
   </body>
