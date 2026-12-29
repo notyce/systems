@@ -2,6 +2,9 @@ import { defineConfig } from "astro/config";
 
 export default defineConfig({
   site: "https://notyce.systems",
+  // Cloudflare serves pages at /path/ and redirects /path to it.
+  // "always" makes the dev server reject links without the slash.
+  trailingSlash: "always",
   vite: {
     build: {
       // Oldest supported browsers. The build adds vendor prefixes and a
