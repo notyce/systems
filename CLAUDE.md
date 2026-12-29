@@ -18,7 +18,7 @@ pnpm preview   # serve dist/ locally
 pnpm deploy    # astro build && wrangler deploy (publishes the live site)
 ```
 
-The project has no tests, no linter and no formatter. `pnpm check` and `pnpm build` are the only automated checks. `pnpm deploy` publishes to production, so run it only when asked.
+The project has no tests, no linter and no formatter. `pnpm check` and `pnpm build` are the only automated checks. `pnpm deploy` publishes to production, so run it only when asked. A push to `main` also publishes to production (see Deployment).
 
 - `astro check` does not support TypeScript 7 yet. Keep `typescript` on 6.x until it does.
 - In a non-interactive shell, `astro dev` starts in the background and returns. Stop it with `pnpm astro dev stop`.
@@ -30,6 +30,13 @@ The project has no tests, no linter and no formatter. `pnpm check` and `pnpm bui
 ## Deployment
 
 `wrangler.jsonc` uploads `dist/` as Cloudflare Workers static assets. There is no Worker script and no Astro adapter. Every page must be prerendered. Unknown URLs get `src/pages/404.astro` (`not_found_handling: "404-page"`).
+
+Cloudflare Workers Builds is connected to the GitHub repository. It builds and deploys on every push. The settings live in the Cloudflare dashboard (Worker `notyce-systems` → Settings → Builds), not in this repository.
+
+- A push to `main` runs `pnpm run build`, then `npx wrangler deploy`. This publishes the live site within about one minute.
+- A push to any other branch runs `pnpm run build`, then `npx wrangler versions upload`. This uploads a preview version. The live site does not change.
+
+The Cloudflare build does not run `pnpm check`. Run `pnpm check` and `pnpm build` locally before a merge to `main`. `pnpm deploy` does the same as a push to `main`, from the local working tree.
 
 Cloudflare serves each page at `/path/` and answers `/path` with a 307 redirect. Write internal links with the trailing slash (`/home/`, `/blog/<slug>/`). `trailingSlash: "always"` makes the dev server return 404 for a link without it.
 
